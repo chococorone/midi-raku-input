@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIDIらくらく入力テスト</title>
+<style>
+  :root {
+    --bg: #16181d;
+    --panel: #1f232b;
+    --panel2: #262b35;
+    --text: #e8eaf0;
+    --sub: #9aa3b2;
+    --accent: #4fc3f7;
+    --green: #66d97a;
+    --red: #ff7a7a;
+    --yellow: #ffd166;
+    --orange: #ffab5e;
+    --border: #333a46;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .status { font-size: 13px; color: var(--sub); }
+  header .status.ok { color: var(--green); }
+  header .status.err { color: var(--red); }
+  #audioStatus {
+    font-size: 13px; padding: 3px 12px; border-radius: 20px;
+    border: 1px solid var(--border); cursor: pointer; user-select: none;
+  }
+  #audioStatus.on { color: var(--green); border-color: var(--green); }
+  #audioStatus.off { color: #000; background: var(--yellow); border-color: var(--yellow); font-weight: 600; }
+  main {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 12px;
+    padding: 12px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .panel h2 {
+    font-size: 13px;
+    margin: 0 0 10px;
+    color: var(--sub);
+    letter-spacing: 0.5px;
+  }
+  /* デバイス一覧 */
+  #devices { display: flex; flex-direction: column; gap: 8px; }
+  .device {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .device .name { font-weight: 600; }
+  .device .meta { color: var(--sub); font-size: 11px; margin-top: 2px; }
+  .device.active { border-color: var(--green); box-shadow: 0 0 6px rgba(102,217,122,.25); }
+  .device .dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green); margin-right: 6px;
+  }
+  .empty { color: var(--sub); font-size: 13px; padding: 8px; }
+  /* サウンド設定 */
+  .sound-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; }
+  .sound-row label { color: var(--sub); min-width: 58px; }
+  input[type="range"] { flex: 1; accent-color: var(--accent); }
+  select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 13px; flex: 1;
+  }
+  .toggle {
+    display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+  }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 14px; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  #testSound { width: 100%; margin-top: 10px; padding: 8px; }
+  /* 最後に押したキー表示 */
+  #lastNote { text-align: center; padding: 6px 0 2px; }
+  #lastNote .big { font-size: 38px; font-weight: 700; color: var(--accent); line-height: 1.1; }
+  #lastNote .detail { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  /* ドラムパッド */
+  #padGrid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    max-width: 560px;
+    margin: 8px auto 0;
+  }
+  .pad {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 8px 6px 6px;
+    cursor: pointer;
+    user-select: none;
+    transition: background .15s, border-color .15s, box-shadow .15s;
+  }
+  .pad-top { display: flex; align-items: center; gap: 2px; }
+  .pad .pnum { font-size: 11px; color: var(--sub); text-align: center; pointer-events: none; flex: 1; }
+  .pad .handle {
+    cursor: grab; color: var(--sub); font-size: 13px; padding: 0 3px;
+    border-radius: 4px; line-height: 1;
+  }
+  .pad .handle:hover { color: var(--accent); background: rgba(255,255,255,.06); }
+  .pad .del {
+    background: none; border: none; color: var(--sub); font-size: 14px;
+    padding: 0 3px; cursor: pointer; line-height: 1; border-radius: 4px;
+  }
+  .pad .del:hover { color: var(--red); background: rgba(255,255,255,.06); }
+  .pad select {
+    font-size: 11px;
+    width: 100%;
+    padding: 3px 2px;
+    border-radius: 5px;
+  }
+  .pad.dragging { opacity: .4; border-style: dashed; }
+  .pad.hit {
+    background: var(--orange);
+    border-color: var(--orange);
+    box-shadow: 0 0 14px rgba(255,171,94,.6);
+    transition: none;
+  }
+  .pad.hit .pnum, .pad.hit .handle, .pad.hit .del { color: #000; }
+  .pad-hint { font-size: 12px; color: var(--sub); margin-top: 8px; text-align: center; }
+  /* 鍵盤 */
+  #keyboardWrap { overflow-x: auto; padding-bottom: 4px; }
+  #keyboard { position: relative; height: 100px; margin-top: 4px; }
+  .key {
+    position: absolute; top: 0; border: 1px solid #000; border-radius: 0 0 4px 4px;
+    cursor: pointer;
+  }
+  .key.white { width: 26px; height: 100px; background: #f5f5f0; z-index: 1; }
+  .key.black { width: 16px; height: 62px; background: #222; z-index: 2; }
+  .key.white.on { background: var(--accent); }
+  .key.black.on { background: #0288d1; }
+  /* ログ */
+  #logPanel { grid-column: 1 / -1; }
+  .log-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
+  #log {
+    height: 280px; overflow-y: auto;
+    background: #12141a; border: 1px solid var(--border); border-radius: 8px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12px; padding: 8px;
+  }
+  .logrow { display: flex; gap: 10px; padding: 2px 4px; border-radius: 4px; white-space: nowrap; }
+  .logrow:nth-child(odd) { background: rgba(255,255,255,.02); }
+  .logrow .t { color: var(--sub); min-width: 90px; }
+  .logrow .src { color: var(--sub); min-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  .logrow .hex { color: var(--yellow); min-width: 90px; }
+  .logrow .ch { color: var(--accent); min-width: 48px; }
+  .logrow.noteon .desc { color: var(--green); }
+  .logrow.noteoff .desc { color: var(--red); }
+  /* 音を有効化オーバーレイ */
+  #audioOverlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.7);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; cursor: pointer;
+  }
+  #audioOverlay .box {
+    background: var(--panel); border: 1px solid var(--accent);
+    border-radius: 12px; padding: 28px 40px; text-align: center; font-size: 16px;
+  }
+  #audioOverlay .box .sub { font-size: 13px; color: var(--sub); margin-top: 8px; }
+  #unsupported {
+    display: none; margin: 20px; padding: 16px; background: var(--panel);
+    border: 1px solid var(--red); border-radius: 10px; line-height: 1.7;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎹 MIDIらくらく入力テスト</h1>
+  <span id="midiStatus" class="status">MIDIアクセスを要求中…</span>
+  <span id="audioStatus" class="off">🔇 音が無効（ここか画面をクリック）</span>
+</header>
+
+<div id="unsupported">
+  ⚠️ このブラウザは Web MIDI API に対応していません。<br>
+  <b>Chrome / Edge / Opera</b> で開いてください（Safari・古いFirefoxは非対応です）。
+</div>
+
+<main>
+  <div style="display:flex; flex-direction:column; gap:12px;">
+    <div class="panel">
+      <h2>接続中のMIDI機器</h2>
+      <div id="devices"><div class="empty">機器が見つかりません。MIDI機器をUSBで接続してください。（挿すと自動で認識されます）</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>サウンド（内蔵音源）</h2>
+      <label class="toggle sound-row" style="margin-top:0;">
+        <input type="checkbox" id="soundOn" checked> 入力があったら音を鳴らす
+      </label>
+      <div class="sound-row">
+        <label>鳴らし方</label>
+        <select id="soundMode">
+          <option value="auto" selected>自動（ch10はドラム、他はピアノ風）</option>
+          <option value="drum">すべてドラム音（パッド向け）</option>
+          <option value="synth">すべてピアノ風シンセ</option>
+        </select>
+      </div>
+      <div class="sound-row">
+        <label>シンセ音色</label>
+        <select id="waveform">
+          <option value="triangle" selected>やわらかめ（トライアングル）</option>
+          <option value="sine">まるい音（サイン）</option>
+          <option value="sawtooth">シンセっぽい（ノコギリ）</option>
+          <option value="square">ピコピコ（スクエア）</option>
+        </select>
+      </div>
+      <div class="sound-row">
+        <label>音量</label>
+        <input type="range" id="volume" min="0" max="100" value="70">
+      </div>
+      <button id="testSound">🔔 テスト音を鳴らす（スピーカー確認）</button>
+    </div>
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:12px;">
+    <div class="panel">
+      <h2>いま来ている入力</h2>
+      <div id="lastNote">
+        <div class="big">---</div>
+        <div class="detail">MIDI機器の鍵盤やパッドを叩いてみてください（画面のパッド・鍵盤をクリックしても鳴ります）</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 style="display:flex; align-items:center; gap:10px;">
+        ドラムパッド
+        <button id="resetMap" style="margin-left:auto; font-size:12px; padding:3px 10px;">配置と音を初期状態に戻す</button>
+      </h2>
+      <div id="padGrid"></div>
+      <div class="pad-hint">
+        パッドを叩くと対応する枠が光ります。プルダウンで好きな音に変更でき、設定は自動保存されます。<br>
+        ⠿ をドラッグすると実物のパッドと同じ並びに入れ替えられます。× でパッドを削除（削除したノートは自動追加されなくなります）。<br>
+        画面にないノート番号が飛んできたら、そのパッドが自動で追加されます。
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>鍵盤</h2>
+      <div id="keyboardWrap"><div id="keyboard"></div></div>
+    </div>
+  </div>
+
+  <div class="panel" id="logPanel">
+    <h2>受信したMIDIメッセージ</h2>
+    <div class="log-controls">
+      <button id="clearLog">クリア</button>
+      <label class="toggle"><input type="checkbox" id="showClock"> クロック/アクティブセンシングも表示（大量に流れます）</label>
+      <span id="msgCount" style="color:var(--sub);">0 件</span>
+    </div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<div id="audioOverlay">
+  <div class="box">
+    🔊 クリックして音を有効にする
+    <div class="sub">ブラウザの仕様で、一度クリックしないと音が出せません</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ---------- 音（Web Audio） ----------
+let audioCtx = null;
+let masterGain = null;
+const activeVoices = new Map(); // note番号 -> {osc, gain}（シンセ用）
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = document.getElementById("volume").value / 100;
+  masterGain.connect(audioCtx.destination);
+  audioCtx.onstatechange = updateAudioStatus;
+}
+
+function audioReady() {
+  return audioCtx && audioCtx.state === "running";
+}
+
+function updateAudioStatus() {
+  const el = document.getElementById("audioStatus");
+  if (audioReady()) {
+    el.className = "on";
+    el.textContent = "🔊 音が有効";
+  } else {
+    el.className = "off";
+    el.textContent = "🔇 音が無効（ここか画面をクリック）";
+  }
+}
+
+// クリック・キー入力があったら必ず音を有効化しにいく（オーバーレイを閉じた後でも効く保険）
+function ensureAudio() {
+  initAudio();
+  if (audioCtx.state !== "running") {
+    audioCtx.resume().then(updateAudioStatus).catch(() => {});
+  }
+  updateAudioStatus();
+}
+document.addEventListener("pointerdown", ensureAudio, { capture: true });
+document.addEventListener("keydown", ensureAudio, { capture: true });
+
+document.getElementById("audioOverlay").addEventListener("click", () => {
+  ensureAudio();
+  document.getElementById("audioOverlay").style.display = "none";
+});
+
+document.getElementById("volume").addEventListener("input", (e) => {
+  if (masterGain) masterGain.gain.value = e.target.value / 100;
+});
+
+// テスト音：MIDIとは無関係にスピーカーまでの経路を確認できる
+document.getElementById("testSound").addEventListener("click", () => {
+  ensureAudio();
+  if (!audioReady()) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(880, t);
+  osc.frequency.setValueAtTime(1320, t + 0.15);
+  g.gain.setValueAtTime(0.4, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  osc.connect(g).connect(masterGain);
+  osc.start(t);
+  osc.stop(t + 0.55);
+});
+
+function midiToFreq(note) {
+  return 440 * Math.pow(2, (note - 69) / 12);
+}
+
+// ---------- シンセ（鍵盤向け） ----------
+function playSynth(note, velocity) {
+  stopSynthVoice(note); // 同じキーの鳴りっぱなし防止
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = document.getElementById("waveform").value;
+  osc.frequency.value = midiToFreq(note);
+
+  const vol = Math.max(velocity / 127, 0.05) * 0.6;
+  const now = audioCtx.currentTime;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(vol, now + 0.005); // アタック
+  gain.gain.setTargetAtTime(vol * 0.7, now + 0.005, 0.3); // 軽いディケイ
+
+  osc.connect(gain).connect(masterGain);
+  osc.start();
+  activeVoices.set(note, { osc, gain });
+}
+
+function stopSynthVoice(note) {
+  const v = activeVoices.get(note);
+  if (!v) return;
+  activeVoices.delete(note);
+  const now = audioCtx.currentTime;
+  v.gain.gain.cancelScheduledValues(now);
+  v.gain.gain.setTargetAtTime(0, now, 0.05); // リリース
+  v.osc.stop(now + 0.5);
+}
+
+// ---------- ドラム音源（パッド向け・ワンショット） ----------
+let noiseBuf = null;
+function getNoise() {
+  if (!noiseBuf) {
+    noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return noiseBuf;
+}
+
+function noiseHit(vol, dur, filterType, freq, q) {
+  const t = audioCtx.currentTime;
+  const src = audioCtx.createBufferSource();
+  src.buffer = getNoise();
+  const f = audioCtx.createBiquadFilter();
+  f.type = filterType;
+  f.frequency.value = freq;
+  if (q) f.Q.value = q;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(masterGain);
+  src.start(t);
+  src.stop(t + dur + 0.05);
+}
+
+function toneDrop(vol, startFreq, endFreq, dur, type) {
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  osc.type = type || "sine";
+  osc.frequency.setValueAtTime(startFreq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(endFreq, 1), t + dur * 0.7);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(g).connect(masterGain);
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
+function playKick(vol)  { toneDrop(vol * 1.2, 150, 45, 0.4); }
+function playSnare(vol) {
+  toneDrop(vol * 0.5, 220, 160, 0.15);
+  noiseHit(vol * 0.8, 0.2, "bandpass", 1800, 0.8);
+}
+function playSideStick(vol) { noiseHit(vol * 0.7, 0.05, "bandpass", 2500, 3); }
+function playClap(vol) {
+  const t0 = audioCtx.currentTime;
+  [0, 0.02, 0.04].forEach((dt, i) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = getNoise();
+    const f = audioCtx.createBiquadFilter();
+    f.type = "bandpass"; f.frequency.value = 1200; f.Q.value = 1.5;
+    const g = audioCtx.createGain();
+    const t = t0 + dt;
+    g.gain.setValueAtTime(vol * (i === 2 ? 0.9 : 0.5), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (i === 2 ? 0.25 : 0.04));
+    src.connect(f).connect(g).connect(masterGain);
+    src.start(t);
+    src.stop(t + 0.35);
+  });
+}
+function playHatClosed(vol) { noiseHit(vol * 0.6, 0.06, "highpass", 7000); }
+function playHatPedal(vol)  { noiseHit(vol * 0.5, 0.04, "highpass", 7000); }
+function playHatOpen(vol)   { noiseHit(vol * 0.6, 0.4,  "highpass", 6500); }
+function playCrash(vol)     { noiseHit(vol * 0.7, 1.2,  "highpass", 4500); }
+function playRide(vol)      { noiseHit(vol * 0.5, 0.8,  "bandpass", 6500, 1.2); }
+function playTom(vol, freq) { toneDrop(vol, freq * 1.4, freq * 0.8, 0.35); }
+function playCowbell(vol) {
+  const t = audioCtx.currentTime;
+  [540, 800].forEach((fq) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = fq;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol * 0.3, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(g).connect(masterGain);
+    osc.start(t);
+    osc.stop(t + 0.25);
+  });
+}
+// マップ外のノートもそれっぽい打楽器音で鳴らす
+function playGenericPerc(vol, note) {
+  noiseHit(vol * 0.6, 0.15, "bandpass", 400 + note * 40, 2);
+}
+
+// ---------- 選べる音の一覧 ----------
+const SOUNDS = {
+  kick:      { label: "バスドラム",       fn: (v) => playKick(v) },
+  snare:     { label: "スネア",           fn: (v) => playSnare(v) },
+  sidestick: { label: "サイドスティック", fn: (v) => playSideStick(v) },
+  clap:      { label: "ハンドクラップ",   fn: (v) => playClap(v) },
+  hatClosed: { label: "ハイハット閉",     fn: (v) => playHatClosed(v) },
+  hatPedal:  { label: "ハイハットペダル", fn: (v) => playHatPedal(v) },
+  hatOpen:   { label: "ハイハット開",     fn: (v) => playHatOpen(v) },
+  tomFloor:  { label: "フロアタム",       fn: (v) => playTom(v, 85) },
+  tomLow:    { label: "ロータム",         fn: (v) => playTom(v, 115) },
+  tomMid:    { label: "ミッドタム",       fn: (v) => playTom(v, 145) },
+  tomHigh:   { label: "ハイタム",         fn: (v) => playTom(v, 185) },
+  crash:     { label: "クラッシュ",       fn: (v) => playCrash(v) },
+  ride:      { label: "ライド",           fn: (v) => playRide(v) },
+  cowbell:   { label: "カウベル",         fn: (v) => playCowbell(v) },
+  perc:      { label: "パーカッション",   fn: (v, note) => playGenericPerc(v, note) },
+  synth:     { label: "ピアノ風（音程あり）", melodic: true },
+  none:      { label: "🔇 鳴らさない" },
+};
+
+// GMドラムマップ準拠の初期割り当て（MPD218のデフォルトはノート36〜51）
+const GM_DEFAULT = {
+  35: "kick", 36: "kick", 37: "sidestick", 38: "snare", 39: "clap", 40: "snare",
+  41: "tomFloor", 42: "hatClosed", 43: "tomFloor", 44: "hatPedal", 45: "tomLow",
+  46: "hatOpen", 47: "tomMid", 48: "tomMid", 49: "crash", 50: "tomHigh", 51: "ride",
+  55: "crash", 56: "cowbell", 57: "crash", 59: "ride",
+};
+
+function defaultSoundFor(note) {
+  return GM_DEFAULT[note] || "perc";
+}
+
+// ユーザーが変更した割り当て（localStorageに自動保存）
+const MAP_STORAGE_KEY = "midi-rakuraku-drummap";
+let drumMap = {};
+try { drumMap = JSON.parse(localStorage.getItem(MAP_STORAGE_KEY)) || {}; } catch (e) { drumMap = {}; }
+
+function soundIdFor(note) {
+  return SOUNDS[drumMap[note]] ? drumMap[note] : defaultSoundFor(note);
+}
+
+function setSound(note, id) {
+  drumMap[note] = id;
+  try { localStorage.setItem(MAP_STORAGE_KEY, JSON.stringify(drumMap)); } catch (e) {}
+}
+
+function playDrum(note, velocity) {
+  const id = soundIdFor(note);
+  const sound = SOUNDS[id];
+  if (id === "none") return;
+  if (sound.melodic) { playSynth(note, velocity); return; }
+  const vol = Math.max(velocity / 127, 0.15) * 0.9;
+  sound.fn(vol, note);
+}
+
+function drumName(note) {
+  return SOUNDS[soundIdFor(note)].label;
+}
+
+// ---------- ノート名 ----------
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+function noteName(n) {
+  return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+}
+
+function showLastNote(note, velocity, ch, isDrum) {
+  const el = document.getElementById("lastNote");
+  el.querySelector(".big").textContent = isDrum ? drumName(note) : noteName(note);
+  el.querySelector(".detail").textContent =
+    `${isDrum ? noteName(note) + " ／ " : ""}ノート番号 ${note} ／ ch${ch} ／ ベロシティ ${velocity}（強さ ${Math.round(velocity / 127 * 100)}%）`;
+}
+
+// ---------- ノートオン/オフの入り口 ----------
+function isDrumRoute(ch) {
+  const mode = document.getElementById("soundMode").value;
+  return mode === "drum" || (mode === "auto" && ch === 10);
+}
+
+function noteOn(note, velocity, ch) {
+  const drum = isDrumRoute(ch);
+  if (drum) addPadIfMissing(note);
+  highlightKey(note, true);
+  flashPad(note);
+  showLastNote(note, velocity, ch, drum);
+
+  if (!document.getElementById("soundOn").checked) return;
+  ensureAudio();
+  if (!audioReady()) return; // バッジが「音が無効」表示になるのでユーザーが気づける
+
+  if (drum) playDrum(note, velocity);
+  else playSynth(note, velocity);
+}
+
+function noteOff(note) {
+  highlightKey(note, false);
+  if (audioCtx) stopSynthVoice(note); // ドラムはワンショットなので止めない
+}
+
+// ---------- ドラムパッド表示（初期はMPD218デフォルト：ノート36〜51、左下がパッド1） ----------
+const padEls = new Map();
+const padTimers = new Map();
+const padGrid = document.getElementById("padGrid");
+
+// 並び順と削除状態（localStorageに自動保存）
+const LAYOUT_STORAGE_KEY = "midi-rakuraku-padlayout";
+let padLayout = { order: null, hidden: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY));
+  if (saved && Array.isArray(saved.order)) padLayout.order = saved.order;
+  if (saved && Array.isArray(saved.hidden)) padLayout.hidden = saved.hidden;
+} catch (e) {}
+
+function defaultPadOrder() {
+  // ハードと同じ並び：上の行ほど大きいノート番号
+  const order = [];
+  for (let row = 3; row >= 0; row--) {
+    for (let col = 0; col < 4; col++) order.push(36 + row * 4 + col);
+  }
+  return order;
+}
+
+function saveLayout() {
+  try { localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(padLayout)); } catch (e) {}
+}
+
+function syncOrderFromDom() {
+  padLayout.order = [...padGrid.children].map((el) => Number(el.dataset.note));
+  saveLayout();
+}
+
+let dragPad = null;
+
+function makePad(note) {
+  const el = document.createElement("div");
+  el.className = "pad";
+  el.dataset.note = note;
+
+  // 上段：並べ替えハンドル／ノート番号／削除ボタン
+  const top = document.createElement("div");
+  top.className = "pad-top";
+
+  const handle = document.createElement("span");
+  handle.className = "handle";
+  handle.textContent = "⠿";
+  handle.title = "ドラッグで並べ替え";
+  handle.addEventListener("pointerdown", (e) => {
+    e.stopPropagation(); // つかんだだけでは鳴らさない
+    el.draggable = true;
+  });
+  top.appendChild(handle);
+
+  const num = document.createElement("span");
+  num.className = "pnum";
+  num.textContent = `ノート ${note}（${noteName(note)}）`;
+  top.appendChild(num);
+
+  const del = document.createElement("button");
+  del.className = "del";
+  del.textContent = "×";
+  del.title = "このパッドを削除";
+  del.addEventListener("pointerdown", (e) => e.stopPropagation());
+  del.addEventListener("click", () => {
+    el.remove();
+    padEls.delete(note);
+    if (!padLayout.hidden.includes(note)) padLayout.hidden.push(note); // 自動追加で復活しないように
+    syncOrderFromDom();
+  });
+  top.appendChild(del);
+
+  el.appendChild(top);
+
+  // 鳴らす音を選ぶプルダウン
+  const sel = document.createElement("select");
+  for (const [id, s] of Object.entries(SOUNDS)) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = s.label;
+    sel.appendChild(opt);
+  }
+  sel.value = soundIdFor(note);
+  sel.addEventListener("pointerdown", (e) => e.stopPropagation()); // パッドの発音と混ざらないように
+  sel.addEventListener("change", () => {
+    setSound(note, sel.value);
+    ensureAudio();
+    if (audioReady()) playDrum(note, 100); // 選んだ音をすぐ試し鳴らし
+    flashPad(note);
+  });
+  el.appendChild(sel);
+
+  // パッド本体をクリックしても鳴る
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    ensureAudio();
+    noteOn(note, 100, 10); // クリックテストはドラム扱い
+  });
+
+  // ドラッグ＆ドロップで並べ替え
+  el.addEventListener("dragstart", (e) => {
+    dragPad = el;
+    el.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+  });
+  el.addEventListener("dragend", () => {
+    el.draggable = false;
+    el.classList.remove("dragging");
+    dragPad = null;
+    syncOrderFromDom();
+  });
+  el.addEventListener("dragover", (e) => {
+    if (!dragPad || dragPad === el) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const before = e.clientX - r.left < r.width / 2;
+    padGrid.insertBefore(dragPad, before ? el : el.nextSibling);
+  });
+
+  padEls.set(note, el);
+  return el;
+}
+
+padGrid.addEventListener("dragover", (e) => { if (dragPad) e.preventDefault(); });
+padGrid.addEventListener("drop", (e) => e.preventDefault());
+
+function rebuildPads() {
+  padGrid.innerHTML = "";
+  padEls.clear();
+  for (const note of padLayout.order || defaultPadOrder()) {
+    padGrid.appendChild(makePad(note));
+  }
+}
+rebuildPads();
+
+// 画面にないノートが飛んできたらパッドを自動追加（どんな機器設定でも対応）
+function addPadIfMissing(note) {
+  if (padEls.has(note)) return;
+  if (padLayout.hidden.includes(note)) return; // ユーザーが削除したパッドは復活させない
+  padGrid.appendChild(makePad(note));
+  syncOrderFromDom();
+}
+
+document.getElementById("resetMap").addEventListener("click", () => {
+  drumMap = {};
+  padLayout = { order: null, hidden: [] };
+  try {
+    localStorage.removeItem(MAP_STORAGE_KEY);
+    localStorage.removeItem(LAYOUT_STORAGE_KEY);
+  } catch (e) {}
+  rebuildPads();
+});
+
+function flashPad(note) {
+  const el = padEls.get(note);
+  if (!el) return;
+  el.classList.add("hit");
+  clearTimeout(padTimers.get(note));
+  padTimers.set(note, setTimeout(() => el.classList.remove("hit"), 180));
+}
+
+// ---------- 画面上の鍵盤（C2〜C7） ----------
+const KEY_LOW = 36, KEY_HIGH = 96;
+const keyEls = new Map();
+(function buildKeyboard() {
+  const kb = document.getElementById("keyboard");
+  const isBlack = [false, true, false, true, false, false, true, false, true, false, true, false];
+  const WHITE_W = 26;
+  let whiteX = 0;
+  let totalWidth = 0;
+  for (let n = KEY_LOW; n <= KEY_HIGH; n++) {
+    const black = isBlack[n % 12];
+    const el = document.createElement("div");
+    el.className = "key " + (black ? "black" : "white");
+    if (black) {
+      el.style.left = (whiteX - 8) + "px";
+    } else {
+      el.style.left = whiteX + "px";
+      whiteX += WHITE_W;
+      totalWidth = whiteX;
+    }
+    el.title = noteName(n);
+    // マウス/タッチでも鳴らせる（音のテスト用・こちらはシンセ扱い）
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      ensureAudio();
+      const drum = isDrumRoute(1);
+      highlightKey(n, true);
+      showLastNote(n, 100, 1, drum);
+      if (audioReady() && document.getElementById("soundOn").checked) {
+        if (drum) playDrum(n, 100);
+        else playSynth(n, 100);
+      }
+    });
+    el.addEventListener("pointerup", () => noteOff(n));
+    kb.appendChild(el);
+    keyEls.set(n, el);
+  }
+  kb.style.width = totalWidth + "px";
+})();
+
+function highlightKey(note, on) {
+  const el = keyEls.get(note);
+  if (el) el.classList.toggle("on", on);
+}
+
+// ---------- ログ ----------
+const logEl = document.getElementById("log");
+let msgCount = 0;
+const MAX_LOG_ROWS = 500;
+
+document.getElementById("clearLog").addEventListener("click", () => {
+  logEl.innerHTML = "";
+  msgCount = 0;
+  document.getElementById("msgCount").textContent = "0 件";
+});
+
+function addLog(srcName, bytes, decoded, cls) {
+  msgCount++;
+  document.getElementById("msgCount").textContent = msgCount.toLocaleString() + " 件";
+
+  const row = document.createElement("div");
+  row.className = "logrow" + (cls ? " " + cls : "");
+  const t = new Date();
+  const time = t.toTimeString().slice(0, 8) + "." + String(t.getMilliseconds()).padStart(3, "0");
+  const hex = Array.from(bytes).map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+  row.innerHTML =
+    `<span class="t">${time}</span>` +
+    `<span class="src" title="${srcName}">${srcName}</span>` +
+    `<span class="hex">${hex}</span>` +
+    `<span class="ch">${decoded.ch !== null ? "ch" + decoded.ch : ""}</span>` +
+    `<span class="desc">${decoded.text}</span>`;
+
+  const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 10;
+  logEl.appendChild(row);
+  while (logEl.children.length > MAX_LOG_ROWS) logEl.removeChild(logEl.firstChild);
+  if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---------- MIDIメッセージのデコード ----------
+const CC_NAMES = {
+  1: "モジュレーション", 7: "ボリューム", 10: "パン", 11: "エクスプレッション",
+  64: "サステインペダル", 65: "ポルタメント", 66: "ソステヌート", 67: "ソフトペダル",
+  120: "オールサウンドオフ", 121: "リセット", 123: "オールノートオフ",
+};
+
+function decodeMessage(bytes) {
+  const status = bytes[0];
+  const type = status & 0xF0;
+  const ch = (status & 0x0F) + 1;
+  const d1 = bytes[1], d2 = bytes[2];
+
+  // システムメッセージ（チャンネルなし）
+  if (status >= 0xF0) {
+    const sys = {
+      0xF0: "システムエクスクルーシブ (SysEx)",
+      0xF1: "MTCクォーターフレーム",
+      0xF2: "ソングポジション",
+      0xF3: "ソングセレクト",
+      0xF6: "チューンリクエスト",
+      0xF7: "SysEx終了",
+      0xF8: "タイミングクロック",
+      0xFA: "スタート",
+      0xFB: "コンティニュー",
+      0xFC: "ストップ",
+      0xFE: "アクティブセンシング",
+      0xFF: "システムリセット",
+    };
+    return { ch: null, text: sys[status] || `システム (0x${status.toString(16)})`, cls: "", isNoise: status === 0xF8 || status === 0xFE };
+  }
+
+  switch (type) {
+    case 0x90:
+      if (d2 > 0)
+        return { ch, text: `ノートオン　 ${noteName(d1)} (${d1})　ベロシティ ${d2}`, cls: "noteon", noteOn: d1, vel: d2 };
+      // velocity 0 のノートオンはノートオフ扱い
+      return { ch, text: `ノートオフ　 ${noteName(d1)} (${d1})`, cls: "noteoff", noteOff: d1 };
+    case 0x80:
+      return { ch, text: `ノートオフ　 ${noteName(d1)} (${d1})`, cls: "noteoff", noteOff: d1 };
+    case 0xA0:
+      return { ch, text: `ポリプレッシャー ${noteName(d1)} 値 ${d2}`, cls: "" };
+    case 0xB0: {
+      const name = CC_NAMES[d1] ? `（${CC_NAMES[d1]}）` : "";
+      return { ch, text: `コントロールチェンジ CC${d1}${name} 値 ${d2}`, cls: "" };
+    }
+    case 0xC0:
+      return { ch, text: `プログラムチェンジ → 音色番号 ${d1}`, cls: "" };
+    case 0xD0:
+      return { ch, text: `チャンネルプレッシャー 値 ${d1}`, cls: "" };
+    case 0xE0: {
+      const bend = ((d2 << 7) | d1) - 8192;
+      return { ch, text: `ピッチベンド ${bend > 0 ? "+" : ""}${bend}`, cls: "" };
+    }
+  }
+  return { ch, text: `不明なメッセージ`, cls: "" };
+}
+
+// ---------- Web MIDI ----------
+const statusEl = document.getElementById("midiStatus");
+let midiAccess = null;
+
+function refreshDeviceList() {
+  const container = document.getElementById("devices");
+  container.innerHTML = "";
+  let count = 0;
+  for (const input of midiAccess.inputs.values()) {
+    count++;
+    const div = document.createElement("div");
+    div.className = "device active";
+    div.id = "dev-" + input.id;
+    div.innerHTML =
+      `<div class="name"><span class="dot"></span>${input.name || "(名称不明)"}</div>` +
+      `<div class="meta">${input.manufacturer || "メーカー不明"} ／ 受信中</div>`;
+    container.appendChild(div);
+  }
+  if (count === 0) {
+    container.innerHTML = '<div class="empty">機器が見つかりません。MIDI機器をUSBで接続してください。（挿すと自動で認識されます）</div>';
+    statusEl.textContent = "MIDI準備OK（機器の接続待ち）";
+    statusEl.className = "status";
+  } else {
+    statusEl.textContent = `MIDI接続OK：${count}台の入力機器`;
+    statusEl.className = "status ok";
+  }
+}
+
+function attachInputs() {
+  for (const input of midiAccess.inputs.values()) {
+    input.onmidimessage = onMIDIMessage;
+  }
+}
+
+function onMIDIMessage(e) {
+  const bytes = e.data;
+  const decoded = decodeMessage(bytes);
+
+  // クロック・アクティブセンシングはデフォルト非表示
+  if (decoded.isNoise && !document.getElementById("showClock").checked) return;
+
+  addLog(e.target.name || "MIDI入力", bytes, decoded, decoded.cls);
+
+  if (decoded.noteOn !== undefined) noteOn(decoded.noteOn, decoded.vel, decoded.ch);
+  if (decoded.noteOff !== undefined) noteOff(decoded.noteOff);
+}
+
+if (!navigator.requestMIDIAccess) {
+  document.getElementById("unsupported").style.display = "block";
+  statusEl.textContent = "Web MIDI 非対応ブラウザ";
+  statusEl.className = "status err";
+} else {
+  navigator.requestMIDIAccess({ sysex: false }).then((access) => {
+    midiAccess = access;
+    refreshDeviceList();
+    attachInputs();
+    // 機器の抜き挿しを自動検知
+    midiAccess.onstatechange = () => {
+      refreshDeviceList();
+      attachInputs();
+    };
+  }).catch((err) => {
+    statusEl.textContent = "MIDIアクセスが拒否されました。ブラウザのアドレスバーから許可してください。";
+    statusEl.className = "status err";
+    console.error(err);
+  });
+}
+
+updateAudioStatus();
+</script>
+</body>
+</html>
