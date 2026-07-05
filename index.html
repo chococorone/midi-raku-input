@@ -181,6 +181,35 @@
   .logrow .ch { color: var(--accent); min-width: 48px; }
   .logrow.noteon .desc { color: var(--green); }
   .logrow.noteoff .desc { color: var(--red); }
+  /* 簡易シーケンサー */
+  #seqPanel summary {
+    cursor: pointer; font-size: 13px; color: var(--sub); user-select: none;
+  }
+  #seqPanel summary:hover { color: var(--accent); }
+  .seq-controls {
+    display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    margin: 12px 0 10px; font-size: 13px;
+  }
+  .seq-controls label { color: var(--sub); display: flex; align-items: center; gap: 6px; }
+  #seqBpm {
+    width: 64px; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 13px;
+  }
+  #seqGrid { display: flex; flex-direction: column; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  .seq-row { display: flex; align-items: center; gap: 3px; }
+  .seq-label {
+    min-width: 170px; max-width: 170px; font-size: 11px; color: var(--sub);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .seq-cell {
+    width: 22px; height: 22px; flex: none; border-radius: 4px;
+    background: var(--panel2); border: 1px solid var(--border); cursor: pointer;
+  }
+  .seq-cell:hover { border-color: var(--accent); }
+  .seq-cell.beat { margin-left: 8px; }
+  .seq-cell.on { background: var(--accent); border-color: var(--accent); }
+  .seq-cell.now { box-shadow: inset 0 0 0 2px var(--yellow); }
+  .seq-cell.on.now { background: var(--yellow); border-color: var(--yellow); }
   /* 音を有効化オーバーレイ */
   #audioOverlay {
     position: fixed; inset: 0; background: rgba(0,0,0,.7);
@@ -265,7 +294,7 @@
       <div id="padGrid"></div>
       <div class="pad-hint">
         パッドを叩くと対応する枠が光ります。プルダウンで好きな音に変更でき、設定は自動保存されます。<br>
-        ⠿ をドラッグすると実物のパッドと同じ並びに入れ替えられます。× でパッドを削除（削除したノートは自動追加されなくなります）。<br>
+        ⠿ をドラッグすると実物のパッドと同じ並びに入れ替えられます。× でパッドを削除（そのノートがまた飛んでくると自動で復活します）。<br>
         画面にないノート番号が飛んできたら、そのパッドが自動で追加されます。
       </div>
     </div>
@@ -274,6 +303,19 @@
       <h2>鍵盤</h2>
       <div id="keyboardWrap"><div id="keyboard"></div></div>
     </div>
+  </div>
+
+  <div class="panel" id="seqPanel" style="grid-column: 1 / -1;">
+    <details>
+      <summary>🥁 おまけ機能：簡易シーケンサー（クリックで開閉）</summary>
+      <div class="seq-controls">
+        <button id="seqPlay">▶ 再生</button>
+        <label>テンポ <input type="number" id="seqBpm" min="40" max="300" value="120"> BPM</label>
+        <button id="seqClear">パターンをクリア</button>
+        <span style="color:var(--sub);">マスをクリックで音を置けます。行はドラムパッドの並び・音と連動します（16分音符×16ステップ）</span>
+      </div>
+      <div id="seqGrid"></div>
+    </details>
   </div>
 
   <div class="panel" id="logPanel">
@@ -591,11 +633,10 @@ const padGrid = document.getElementById("padGrid");
 
 // 並び順と削除状態（localStorageに自動保存）
 const LAYOUT_STORAGE_KEY = "midi-rakuraku-padlayout";
-let padLayout = { order: null, hidden: [] };
+let padLayout = { order: null };
 try {
   const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY));
   if (saved && Array.isArray(saved.order)) padLayout.order = saved.order;
-  if (saved && Array.isArray(saved.hidden)) padLayout.hidden = saved.hidden;
 } catch (e) {}
 
 function defaultPadOrder() {
@@ -614,6 +655,7 @@ function saveLayout() {
 function syncOrderFromDom() {
   padLayout.order = [...padGrid.children].map((el) => Number(el.dataset.note));
   saveLayout();
+  seqRebuild(); // シーケンサーの行もパッドに連動
 }
 
 let dragPad = null;
@@ -650,7 +692,6 @@ function makePad(note) {
   del.addEventListener("click", () => {
     el.remove();
     padEls.delete(note);
-    if (!padLayout.hidden.includes(note)) padLayout.hidden.push(note); // 自動追加で復活しないように
     syncOrderFromDom();
   });
   top.appendChild(del);
@@ -672,6 +713,7 @@ function makePad(note) {
     ensureAudio();
     if (audioReady()) playDrum(note, 100); // 選んだ音をすぐ試し鳴らし
     flashPad(note);
+    seqRebuild(); // シーケンサーの行ラベルも更新
   });
   el.appendChild(sel);
 
@@ -718,22 +760,22 @@ function rebuildPads() {
 }
 rebuildPads();
 
-// 画面にないノートが飛んできたらパッドを自動追加（どんな機器設定でも対応）
+// 画面にないノートが飛んできたらパッドを自動追加（削除したパッドも叩けば復活する）
 function addPadIfMissing(note) {
   if (padEls.has(note)) return;
-  if (padLayout.hidden.includes(note)) return; // ユーザーが削除したパッドは復活させない
   padGrid.appendChild(makePad(note));
   syncOrderFromDom();
 }
 
 document.getElementById("resetMap").addEventListener("click", () => {
   drumMap = {};
-  padLayout = { order: null, hidden: [] };
+  padLayout = { order: null };
   try {
     localStorage.removeItem(MAP_STORAGE_KEY);
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
   } catch (e) {}
   rebuildPads();
+  seqRebuild();
 });
 
 function flashPad(note) {
@@ -880,6 +922,130 @@ function decodeMessage(bytes) {
   }
   return { ch, text: `不明なメッセージ`, cls: "" };
 }
+
+// ---------- 簡易シーケンサー（おまけ機能） ----------
+const SEQ_STORAGE_KEY = "midi-rakuraku-seq";
+const SEQ_STEPS = 16;
+let seqPattern = {}; // note -> [0/1 x 16]
+let seqBpm = 120;
+try {
+  const savedSeq = JSON.parse(localStorage.getItem(SEQ_STORAGE_KEY));
+  if (savedSeq && savedSeq.pattern) seqPattern = savedSeq.pattern;
+  if (savedSeq && savedSeq.bpm) seqBpm = savedSeq.bpm;
+} catch (e) {}
+
+const seqGrid = document.getElementById("seqGrid");
+const seqBpmInput = document.getElementById("seqBpm");
+const seqPlayBtn = document.getElementById("seqPlay");
+seqBpmInput.value = seqBpm;
+
+function saveSeq() {
+  try { localStorage.setItem(SEQ_STORAGE_KEY, JSON.stringify({ bpm: seqBpm, pattern: seqPattern })); } catch (e) {}
+}
+
+function seqRow(note) {
+  if (!Array.isArray(seqPattern[note]) || seqPattern[note].length !== SEQ_STEPS) {
+    seqPattern[note] = new Array(SEQ_STEPS).fill(0);
+  }
+  return seqPattern[note];
+}
+
+const seqCellEls = new Map(); // note -> セル要素の配列
+
+// パッドの並び・音の割り当てに合わせて行を作り直す（パターンはノート番号ごとに保持）
+function seqRebuild() {
+  seqGrid.innerHTML = "";
+  seqCellEls.clear();
+  for (const padEl of padGrid.children) {
+    const note = Number(padEl.dataset.note);
+    const rowData = seqRow(note);
+    const row = document.createElement("div");
+    row.className = "seq-row";
+
+    const label = document.createElement("div");
+    label.className = "seq-label";
+    label.textContent = `${drumName(note)}（ノート${note}）`;
+    row.appendChild(label);
+
+    const cells = [];
+    for (let i = 0; i < SEQ_STEPS; i++) {
+      const c = document.createElement("div");
+      c.className = "seq-cell" + (i % 4 === 0 && i > 0 ? " beat" : "") + (rowData[i] ? " on" : "");
+      c.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        rowData[i] = rowData[i] ? 0 : 1;
+        c.classList.toggle("on", !!rowData[i]);
+        if (rowData[i]) {
+          ensureAudio();
+          if (audioReady()) playDrum(note, 100); // 置いた音をすぐ確認
+        }
+        saveSeq();
+      });
+      row.appendChild(c);
+      cells.push(c);
+    }
+    seqCellEls.set(note, cells);
+    seqGrid.appendChild(row);
+  }
+}
+
+let seqTimer = null;
+let seqStep = 0;
+
+function seqTick() {
+  for (const cells of seqCellEls.values()) {
+    cells.forEach((c, i) => c.classList.toggle("now", i === seqStep));
+  }
+  if (audioReady()) {
+    for (const note of seqCellEls.keys()) {
+      if (seqRow(note)[seqStep]) {
+        playDrum(note, 110);
+        flashPad(note);
+        // 音程あり（シンセ）はワンショットではないので短く切る
+        if (SOUNDS[soundIdFor(note)].melodic) setTimeout(() => stopSynthVoice(note), 200);
+      }
+    }
+  }
+  seqStep = (seqStep + 1) % SEQ_STEPS;
+}
+
+function seqStart() {
+  ensureAudio();
+  seqStep = 0;
+  clearInterval(seqTimer);
+  seqTimer = setInterval(seqTick, 60000 / seqBpm / 4);
+  seqPlayBtn.textContent = "■ 停止";
+}
+
+function seqStop() {
+  clearInterval(seqTimer);
+  seqTimer = null;
+  seqPlayBtn.textContent = "▶ 再生";
+  for (const cells of seqCellEls.values()) cells.forEach((c) => c.classList.remove("now"));
+}
+
+seqPlayBtn.addEventListener("click", () => {
+  if (seqTimer) seqStop();
+  else seqStart();
+});
+
+seqBpmInput.addEventListener("change", () => {
+  seqBpm = Math.min(300, Math.max(40, Number(seqBpmInput.value) || 120));
+  seqBpmInput.value = seqBpm;
+  saveSeq();
+  if (seqTimer) { // 再生中ならテンポを即反映
+    clearInterval(seqTimer);
+    seqTimer = setInterval(seqTick, 60000 / seqBpm / 4);
+  }
+});
+
+document.getElementById("seqClear").addEventListener("click", () => {
+  seqPattern = {};
+  saveSeq();
+  seqRebuild();
+});
+
+seqRebuild();
 
 // ---------- Web MIDI ----------
 const statusEl = document.getElementById("midiStatus");
