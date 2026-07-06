@@ -210,6 +210,11 @@
   .seq-cell.on { background: var(--accent); border-color: var(--accent); }
   .seq-cell.now { box-shadow: inset 0 0 0 2px var(--yellow); }
   .seq-cell.on.now { background: var(--yellow); border-color: var(--yellow); }
+  #seqRec.rec-on {
+    background: var(--red); border-color: var(--red); color: #000; font-weight: 600;
+    animation: recblink 1s ease-in-out infinite;
+  }
+  @keyframes recblink { 50% { opacity: .65; } }
   /* 音を有効化オーバーレイ */
   #audioOverlay {
     position: fixed; inset: 0; background: rgba(0,0,0,.7);
@@ -289,7 +294,8 @@
     <div class="panel">
       <h2 style="display:flex; align-items:center; gap:10px;">
         ドラムパッド
-        <button id="resetMap" style="margin-left:auto; font-size:12px; padding:3px 10px;">配置と音を初期状態に戻す</button>
+        <button id="clearPads" style="margin-left:auto; font-size:12px; padding:3px 10px;">全パッドを削除</button>
+        <button id="resetMap" style="font-size:12px; padding:3px 10px;">配置と音を初期状態に戻す</button>
       </h2>
       <div id="padGrid"></div>
       <div class="pad-hint">
@@ -310,9 +316,10 @@
       <summary>🥁 おまけ機能：簡易シーケンサー（クリックで開閉）</summary>
       <div class="seq-controls">
         <button id="seqPlay">▶ 再生</button>
+        <button id="seqRec" title="再生しながらパッドを叩くと、そのタイミングにマスが置かれます">⏺ 録音</button>
         <label>テンポ <input type="number" id="seqBpm" min="40" max="300" value="120"> BPM</label>
         <button id="seqClear">パターンをクリア</button>
-        <span style="color:var(--sub);">マスをクリックで音を置けます。行はドラムパッドの並び・音と連動します（16分音符×16ステップ）</span>
+        <span style="color:var(--sub);">マスをクリックで音を置けます。録音をONにして再生中にパッドを叩くと、そのタイミングにマスが置かれます（16分音符×16ステップ）</span>
       </div>
       <div id="seqGrid"></div>
     </details>
@@ -612,6 +619,7 @@ function noteOn(note, velocity, ch) {
   highlightKey(note, true);
   flashPad(note);
   showLastNote(note, velocity, ch, drum);
+  if (drum) seqRecordHit(note); // 録音中ならシーケンサーにマスを置く
 
   if (!document.getElementById("soundOn").checked) return;
   ensureAudio();
@@ -766,6 +774,13 @@ function addPadIfMissing(note) {
   padGrid.appendChild(makePad(note));
   syncOrderFromDom();
 }
+
+// 全パッドを一括削除（叩けばまた自動追加されるので、実機が送ってくるパッドだけを並べ直したいときに便利）
+document.getElementById("clearPads").addEventListener("click", () => {
+  padGrid.innerHTML = "";
+  padEls.clear();
+  syncOrderFromDom();
+});
 
 document.getElementById("resetMap").addEventListener("click", () => {
   drumMap = {};
@@ -991,8 +1006,11 @@ function seqRebuild() {
 
 let seqTimer = null;
 let seqStep = 0;
+let seqRecording = false;
+let seqLastTickTime = 0;
 
 function seqTick() {
+  seqLastTickTime = performance.now();
   for (const cells of seqCellEls.values()) {
     cells.forEach((c, i) => c.classList.toggle("now", i === seqStep));
   }
@@ -1021,6 +1039,7 @@ function seqStop() {
   clearInterval(seqTimer);
   seqTimer = null;
   seqPlayBtn.textContent = "▶ 再生";
+  setRecording(false);
   for (const cells of seqCellEls.values()) cells.forEach((c) => c.classList.remove("now"));
 }
 
@@ -1028,6 +1047,35 @@ seqPlayBtn.addEventListener("click", () => {
   if (seqTimer) seqStop();
   else seqStart();
 });
+
+// ---- リアルタイム録音：再生中にパッドを叩くと近いステップにマスが置かれる ----
+const seqRecBtn = document.getElementById("seqRec");
+
+function setRecording(on) {
+  seqRecording = on;
+  seqRecBtn.classList.toggle("rec-on", on);
+  seqRecBtn.textContent = on ? "⏺ 録音中" : "⏺ 録音";
+}
+
+seqRecBtn.addEventListener("click", () => {
+  setRecording(!seqRecording);
+  if (seqRecording && !seqTimer) seqStart(); // 録音ONで止まっていたら再生も開始
+});
+
+function seqRecordHit(note) {
+  if (!seqRecording || !seqTimer) return;
+  // seqTickの後、seqStepは「次に鳴るステップ」を指す。叩いた時刻が
+  // 直前ステップの前半なら直前に、後半なら次のステップに量子化する
+  const interval = 60000 / seqBpm / 4;
+  const late = performance.now() - seqLastTickTime > interval / 2;
+  const step = late ? seqStep : (seqStep + SEQ_STEPS - 1) % SEQ_STEPS;
+  const rowData = seqRow(note);
+  if (rowData[step]) return;
+  rowData[step] = 1;
+  const cells = seqCellEls.get(note);
+  if (cells) cells[step].classList.add("on");
+  saveSeq();
+}
 
 seqBpmInput.addEventListener("change", () => {
   seqBpm = Math.min(300, Math.max(40, Number(seqBpmInput.value) || 120));
